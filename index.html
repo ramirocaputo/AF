@@ -164,9 +164,9 @@ const originalIds=[...BASE_DATA,...extraPosts].map(p=>p.id);
 /* Supabase Auth + RLS: las operaciones remotas requieren una cuenta habilitada */
 const SHARED_SESSION_KEY='af-campana-2026-session-v1',SHARED_BOARD_ID='af-2026';
 const sharedCfg={url:'https://pobpgqcqdvernsfvvkbz.supabase.co',key:'sb_publishable_bWmLXgjDMHXF1MNed2UrZw_crqIh332'};
-let sharedSession=null,sharedRevision=null,sharedDirty=false,sharedBusy=false,sharedTimer=null,sharedPoll=null,sharedLoading=false,sharedConflict=false;
+let sharedSession=null,sharedRevision=null,sharedDirty=false,sharedBusy=false,sharedTimer=null,sharedPoll=null,sharedLoading=false,sharedConflict=false,sharedEditVersion=0;
 try{sharedSession=JSON.parse(sessionStorage.getItem(SHARED_SESSION_KEY)||'null')}catch(e){}
-function markDirty(){if(sharedLoading)return;if(sharedSession){sharedDirty=true;setSyncState('Cambios pendientes de sincronizar…');if(sharedTimer)clearTimeout(sharedTimer);sharedTimer=setTimeout(()=>syncShared('push'),1200)}}
+function markDirty(){if(sharedLoading)return;if(sharedSession){sharedEditVersion++;sharedDirty=true;setSyncState('Cambios pendientes de sincronizar…');if(sharedTimer)clearTimeout(sharedTimer);sharedTimer=setTimeout(()=>syncShared('push'),1200)}}
 function setSyncState(msg){const el=document.getElementById('syncState');if(el)el.textContent=msg}
 function toggleSharedSettings(){const el=document.getElementById('sharedSettings');el.style.display=el.style.display==='none'?'block':'none'}
 async function renewSession(){if(!sharedSession?.refresh_token)throw Error('Volvé a iniciar sesión');
@@ -205,7 +205,7 @@ async function signupShared(){const email=document.getElementById('sbEmail').val
 async function connectShared(){try{const email=document.getElementById('sbEmail').value.trim(),password=document.getElementById('sbPassword').value;if(!email||!password)throw Error('Ingresá correo y contraseña');
  setSyncState('Iniciando sesión…');
  const res=await fetch(sharedCfg.url+'/auth/v1/token?grant_type=password',{method:'POST',headers:{apikey:sharedCfg.key,'Content-Type':'application/json'},body:JSON.stringify({email,password})});
- const result=await res.json();if(!res.ok||!result.access_token)throw Error('No se pudo ingresar. Revisá las credenciales o confirmá tu email.');
+ const result=await res.json();if(!res.ok||!result.access_token)throw Error(result.error_description||result.msg||'No se pudo ingresar. Revisá las credenciales o confirmá tu email.');
  sharedSession=result;sessionStorage.setItem(SHARED_SESSION_KEY,JSON.stringify(result));document.getElementById('sbPassword').value='';
  sharedDirty=false;sharedConflict=false;sharedRevision=null;await syncShared('initial');
  if(sharedPoll)clearInterval(sharedPoll);sharedPoll=setInterval(()=>{if(sharedSession&&!sharedDirty&&!sharedConflict)syncShared('pull')},30000)
@@ -229,13 +229,14 @@ async function syncShared(mode){if(!sharedSession||sharedBusy||sharedConflict)re
    setSyncState('☁️ Sincronizado con AF');return
  }
  if(mode==='push'){
+   const savingVersion=sharedEditVersion;
    if(sharedRevision===null)sharedRevision=row.revision;
    if(row.revision!==sharedRevision){sharedConflict=true;setSyncState('⚠️ El tablero cambió desde otro navegador. Exportá tu trabajo y volvé a conectarte para resolverlo.');return}
    const revision=row.revision+1;
    const payload=boardPayload();
    const changed=await sharedApi('/rest/v1/af_boards?id=eq.'+encodeURIComponent(SHARED_BOARD_ID)+'&revision=eq.'+row.revision+'&select=revision',{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({payload,revision,updated_at:new Date().toISOString()})});
    if(!Array.isArray(changed)||changed.length!==1){sharedConflict=true;setSyncState('⚠️ Conflicto al guardar. Exportá tu trabajo antes de reconectar.');return}
-   sharedRevision=revision;sharedDirty=false;setSyncState('☁️ Cambios guardados y compartidos')
+   sharedRevision=revision;sharedDirty=sharedEditVersion!==savingVersion;setSyncState(sharedDirty?'☁️ Guardado parcial · hay cambios nuevos pendientes':'☁️ Cambios guardados y compartidos');if(sharedDirty){if(sharedTimer)clearTimeout(sharedTimer);sharedTimer=setTimeout(()=>syncShared('push'),900)}
  }
  }catch(e){setSyncState('⚠️ Error de sincronización: '+e.message)}finally{sharedBusy=false}}
 function restoreSession(){if(!sharedSession)return;setSyncState('☁️ Recuperando sesión…');syncShared('initial').then(()=>{if(!sharedPoll)sharedPoll=setInterval(()=>{if(sharedSession&&!sharedDirty&&!sharedConflict)syncShared('pull')},30000)})}
