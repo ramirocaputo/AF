@@ -12,7 +12,7 @@ El proyecto, la tabla de publicaciones compartidas y las políticas de seguridad
 4. Si hay cambios previos guardados solo en un navegador, hacer primero **Exportar seguimiento** como respaldo. El primer navegador autorizado puede publicar sus cambios locales al tablero compartido. Los siguientes reciben un aviso antes de cargar la información remota.
 
 ## Acceso permitido
-La lista de correos autorizados vive en `public.af_board_members`. La base fue configurada inicialmente solo con el correo de Belu. El segundo correo se agrega de forma administrativa antes de que pueda acceder.
+La lista de correos autorizados vive en `public.af_board_members`. La base ya habilita los correos **ramiroagustincaputo@gmail.com** y **mariabelen.maddalena@gmail.com**. Ambos pueden crear sus propias cuentas de acceso; nadie más tiene permiso para leer o editar el tablero.
 No se puede agregar miembros desde el HTML público. No compartir contraseñas: cada persona registra su propia cuenta.
 
 ## Configuración del email de Supabase
