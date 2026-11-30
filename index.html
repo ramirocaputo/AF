@@ -150,6 +150,54 @@ function shiftedDate(date,from,to){if(from===to)return date;const fromStart=date
 const EXTRA_KEY='af-campana-2026-extras-v1';
 let extraPosts=[];try{const e=JSON.parse(localStorage.getItem(EXTRA_KEY)||'[]');if(Array.isArray(e))extraPosts=e.filter(p=>Number.isInteger(p.id)&&p.id>1000&&typeof p.title==='string').map(p=>({...p,status:p.status||'Idea',kind:FORMATS.includes(p.kind)?p.kind:'Reel',date:p.date||'2026-12-01'}))}catch(e){}
 const originalIds=[...BASE_DATA,...extraPosts].map(p=>p.id);
+
+/* Supabase compartido: autenticación obligatoria, políticas RLS, sin claves privadas. */
+const SHARED_CFG_KEY='af-campana-2026-supabase-v1',SHARED_SESSION_KEY='af-campana-2026-session-v1',SHARED_BOARD_ID='af-2026';
+let sharedCfg=null,sharedSession=null,sharedRevision=null,sharedDirty=false,sharedBusy=false,sharedTimer=null,sharedPoll=null,sharedLoading=false;
+try{sharedCfg=JSON.parse(localStorage.getItem(SHARED_CFG_KEY)||'null');sharedSession=JSON.parse(sessionStorage.getItem(SHARED_SESSION_KEY)||'null')}catch(e){}
+function markDirty(){if(sharedLoading)return;if(sharedSession){sharedDirty=true;setSyncState('Cambios locales pendientes de sincronizar…');if(sharedTimer)clearTimeout(sharedTimer);sharedTimer=setTimeout(()=>syncShared('push'),1200)}}
+function setSyncState(msg){const el=document.getElementById('syncState');if(el)el.textContent=msg}
+function toggleSharedSettings(){const el=document.getElementById('sharedSettings');el.style.display=el.style.display==='none'?'block':'none';if(sharedCfg){document.getElementById('sbUrl').value=sharedCfg.url;document.getElementById('sbKey').value=sharedCfg.key;document.getElementById('sbEmail').value=sharedCfg.email||''}}
+function validateSharedConfig(cfg){const u=new URL(cfg.url);if(u.protocol!=='https:'||!u.hostname.endsWith('.supabase.co')||!/^[A-Za-z0-9_.-]+$/.test(cfg.key))throw Error('Usá una URL válida de Supabase y una clave pública. Nunca uses service_role.')}
+async function sharedApi(endpoint,options={}){if(!sharedCfg||!sharedSession)throw Error('No conectado');let res=await fetch(sharedCfg.url+endpoint,{...options,headers:{'apikey':sharedCfg.key,'Authorization':'Bearer '+sharedSession.access_token,...(options.body?{'Content-Type':'application/json'}:{}),...(options.headers||{})}});if(res.status===401&&sharedSession.refresh_token){const refreshed=await fetch(sharedCfg.url+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{'apikey':sharedCfg.key,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:sharedSession.refresh_token})});if(refreshed.ok){sharedSession=await refreshed.json();sessionStorage.setItem(SHARED_SESSION_KEY,JSON.stringify(sharedSession));return sharedApi(endpoint,options)}}if(!res.ok)throw Error('Supabase HTTP '+res.status+': '+(await res.text()).slice(0,180));return res.status===204?[]:res.json()}
+function boardPayload(){return {publicaciones:data.map(p=>({...p})),order:boardOrder.slice(),weeks:{...weekOverrides}}}
+function applyBoardPayload(payload){if(!payload||!Array.isArray(payload.publicaciones))return;sharedLoading=true;try{
+ const remote=new Map(payload.publicaciones.filter(p=>Number.isInteger(p.id)&&typeof p.title==='string').map(p=>[p.id,p]));
+ for(const item of data){const other=remote.get(item.id);if(other)Object.assign(item,other)}
+ for(const p of remote.values()){if(!originalIds.includes(p.id)&&p.id>1000){data.push(p);originalIds.push(p.id)}}
+ const valid=Array.isArray(payload.order)?payload.order.filter(id=>originalIds.includes(Number(id))).map(Number):[];
+ boardOrder=[...new Set([...valid,...originalIds])];
+ weekOverrides={};for(const [id,w] of Object.entries(payload.weeks||{})){if(originalIds.includes(Number(id))&&Number.isInteger(Number(w))&&Number(w)>=0&&Number(w)<=4)weekOverrides[id]=Number(w)}
+ for(const p of data)save(p);
+ persistExtras();saveBoard();render();
+}finally{sharedLoading=false}}
+async function connectShared(){try{const cfg={url:document.getElementById('sbUrl').value.trim().replace(/\/$/,''),key:document.getElementById('sbKey').value.trim(),email:document.getElementById('sbEmail').value.trim()};validateSharedConfig(cfg);
+ const password=document.getElementById('sbPassword').value;if(!password)throw Error('Ingresá la contraseña de tu cuenta Supabase');
+ setSyncState('Conectando de forma segura…');
+ const response=await fetch(cfg.url+'/auth/v1/token?grant_type=password',{method:'POST',headers:{apikey:cfg.key,'Content-Type':'application/json'},body:JSON.stringify({email:cfg.email,password})});
+ const session=await response.json();if(!response.ok||!session.access_token)throw Error('No se pudo iniciar sesión. Revisá tu correo y contraseña.');
+ sharedCfg=cfg;sharedSession=session;localStorage.setItem(SHARED_CFG_KEY,JSON.stringify(cfg));sessionStorage.setItem(SHARED_SESSION_KEY,JSON.stringify(session));document.getElementById('sbPassword').value='';
+ sharedDirty=false;sharedRevision=null;await syncShared('initial');
+ if(sharedPoll)clearInterval(sharedPoll);sharedPoll=setInterval(()=>{if(sharedSession&&!sharedDirty)syncShared('pull')},60000);
+ }catch(e){setSyncState('No conectado: '+e.message)}}
+function disconnectShared(){if(sharedTimer)clearTimeout(sharedTimer);if(sharedPoll)clearInterval(sharedPoll);sharedSession=null;sharedRevision=null;sharedDirty=false;try{sessionStorage.removeItem(SHARED_SESSION_KEY)}catch(e){}setSyncState('Modo local · sesión desconectada')}
+async function syncShared(mode){if(!sharedSession||sharedBusy)return;sharedBusy=true;try{
+ const rows=await sharedApi('/rest/v1/af_boards?id=eq.'+encodeURIComponent(SHARED_BOARD_ID)+'&select=revision,payload');
+ if(!rows.length)throw Error('Falta crear la fila af-2026 en Supabase. Revisá la guía.');
+ const row=rows[0],hasContent=Array.isArray(row.payload?.publicaciones)&&row.payload.publicaciones.length;
+ if(mode==='initial'){if(hasContent){if(!confirm('Ya existe un tablero compartido. ¿Querés cargarlo en este navegador? Esto reemplazará las modificaciones locales actuales.')){setSyncState('Conectado · cambios locales conservados, sin sincronizar');sharedRevision=row.revision;return}applyBoardPayload(row.payload);sharedRevision=row.revision;setSyncState('☁️ Tablero compartido cargado · sincronización activa');return}
+   sharedRevision=row.revision;sharedDirty=true;mode='push';
+ }
+ if(mode==='pull'){if(sharedDirty)return;if(sharedRevision!==null&&row.revision!==sharedRevision){applyBoardPayload(row.payload);sharedRevision=row.revision}setSyncState('☁️ Sincronizado · cambios compartidos');return}
+ if(mode==='push'){if(sharedRevision===null){sharedRevision=row.revision}
+   if(row.revision!==sharedRevision){setSyncState('⚠️ Hay cambios de otro dispositivo. Copiá tu trabajo antes de recargar.');return}
+   const body=JSON.stringify({payload:boardPayload(),revision:row.revision+1});
+   const changed=await sharedApi('/rest/v1/af_boards?id=eq.'+encodeURIComponent(SHARED_BOARD_ID)+'&revision=eq.'+row.revision,{method:'PATCH',headers:{Prefer:'return=representation'},body});
+   if(!Array.isArray(changed)||!changed.length){setSyncState('⚠️ Conflicto de versiones. Exportá una copia antes de recargar.');return}
+   sharedRevision=row.revision+1;sharedDirty=false;setSyncState('☁️ Guardado compartido actualizado');
+ }
+ }catch(e){setSyncState('⚠️ Error de sincronización: '+e.message)}finally{sharedBusy=false}}
+function restoreSession(){if(!sharedCfg||!sharedSession)return;try{validateSharedConfig(sharedCfg);setSyncState('☁️ Recuperando sesión…');syncShared('initial').then(()=>{if(!sharedPoll)sharedPoll=setInterval(()=>{if(sharedSession&&!sharedDirty)syncShared('pull')},60000)})}catch(e){disconnectShared()}}
 function persistExtras(){try{localStorage.setItem(EXTRA_KEY,JSON.stringify(data.filter(p=>p.id>1000)))}catch(e){}}
 function openNewPost(){document.getElementById('newOverlay').classList.add('active');document.getElementById('newPostTitle').focus()}
 function closeNewPost(){document.getElementById('newOverlay').classList.remove('active')}
@@ -237,4 +285,5 @@ board.addEventListener('dragover',handleDragOver);
 board.addEventListener('drop',handleDrop);
 board.addEventListener('dragend',cleanupDrag);
 render();
+restoreSession();
 </script></body></html>
