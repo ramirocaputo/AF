@@ -134,10 +134,10 @@ body.arranging .post .card-action{display:none}
 <section class="shared-panel"><h3>☁️ Tablero compartido AF</h3>
 <p>Los cambios se guardan automáticamente en la nube para compartirlos con Belu ❤️. Tu sesión se recuerda en este navegador para que no tengas que iniciar sesión cada vez.</p>
 <div class="shared-state" id="syncState" aria-live="polite">Modo local · iniciá sesión para sincronizar</div>
-<button onclick="toggleSharedSettings()">☁️ Ingresar / administrar cuenta</button>
+<button id="accountToggleBtn" onclick="toggleSharedSettings()">☁️ Ingresar / administrar cuenta</button>
 <div id="sharedSettings" style="display:none">
-<div class="edit-grid"><div class="edit-field"><label for="sbEmail">Tu correo autorizado</label><input id="sbEmail" type="email" autocomplete="email" placeholder="tu@email.com"></div><div class="edit-field"><label for="sbPassword">Contraseña de AF (Supabase)</label><input id="sbPassword" type="password" autocomplete="current-password" placeholder="Mínimo 6 caracteres"></div></div>
-<button class="primary" onclick="connectShared()">Iniciar sesión</button> <button onclick="signupShared()">Crear cuenta</button> <button onclick="disconnectShared()">Cerrar sesión</button>
+<div id="authInputs"><div class="edit-grid"><div class="edit-field"><label for="sbEmail">Tu correo autorizado</label><input id="sbEmail" type="email" autocomplete="email" placeholder="tu@email.com"></div><div class="edit-field"><label for="sbPassword">Contraseña de AF (Supabase)</label><input id="sbPassword" type="password" autocomplete="current-password" placeholder="Mínimo 6 caracteres"></div></div>
+<button class="primary" onclick="connectShared()">Iniciar sesión</button> <button onclick="signupShared()">Crear cuenta</button></div><div id="connectedAccount" style="display:none"><p><strong>✓ Sesión activa</strong><span id="connectedEmail" style="display:block;margin-top:4px"></span></p><p>Los cambios del tablero se sincronizan sin volver a iniciar sesión.</p></div><button id="logoutBtn" onclick="disconnectShared()" style="display:none">Cerrar sesión</button>
 <p>Tu sesión quedará guardada en este navegador y el tablero se conectará automáticamente cuando vuelvas a abrirlo. Los cambios se guardan solos al editar. Usá «Cerrar sesión» en un equipo compartido.</p>
 </div></section>
 <div class="footer"><span style="font-weight:800;color:#003D3A">af.</span> Arquitectura Financiera · Planeamiento editorial · 2026<br>Los cambios se guardan localmente y se comparten al iniciar sesión en la nube.</div>
@@ -174,7 +174,16 @@ try{
 function rememberSession(session){sharedSession=session;localStorage.setItem(SHARED_SESSION_KEY,JSON.stringify(session));try{sessionStorage.removeItem(SHARED_SESSION_KEY)}catch(e){}}
 function setSharedDirty(value){sharedDirty=!!value;try{if(value)localStorage.setItem(SHARED_DIRTY_KEY,'1');else localStorage.removeItem(SHARED_DIRTY_KEY)}catch(e){}}
 function markDirty(){if(sharedLoading)return;if(sharedSession){sharedEditVersion++;setSharedDirty(true);setSyncState('Cambios pendientes de sincronizar…');if(sharedTimer)clearTimeout(sharedTimer);sharedTimer=setTimeout(()=>syncShared('push'),1200)}}
-function setSyncState(msg){const el=document.getElementById('syncState');if(el)el.textContent=msg}
+function setSyncState(msg){const el=document.getElementById('syncState');if(el)el.textContent=msg;updateAccountUI()}
+function updateAccountUI(){
+ const logged=!!sharedSession;
+ const entry=document.getElementById('authInputs'),connected=document.getElementById('connectedAccount'),logout=document.getElementById('logoutBtn'),toggle=document.getElementById('accountToggleBtn'),email=document.getElementById('connectedEmail');
+ if(entry)entry.style.display=logged?'none':'block';
+ if(connected)connected.style.display=logged?'block':'none';
+ if(logout)logout.style.display=logged?'inline-flex':'none';
+ if(toggle)toggle.textContent=logged?'✓ Cuenta conectada · administrar':'☁️ Ingresar / crear cuenta';
+ if(email)email.textContent=logged?(sharedSession.user?.email||'Cuenta autenticada'):'';
+}
 function toggleSharedSettings(){const el=document.getElementById('sharedSettings');el.style.display=el.style.display==='none'?'block':'none'}
 async function renewSession(){if(!sharedSession?.refresh_token)throw Error('Volvé a iniciar sesión');
  const res=await fetch(sharedCfg.url+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:sharedCfg.key,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:sharedSession.refresh_token})});
@@ -348,5 +357,6 @@ board.addEventListener('dragover',handleDragOver);
 board.addEventListener('drop',handleDrop);
 board.addEventListener('dragend',cleanupDrag);
 render();
+updateAccountUI();
 restoreSession();
 </script></body></html>
