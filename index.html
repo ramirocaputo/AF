@@ -195,7 +195,7 @@ function applyBoardPayload(payload){if(!payload||!Array.isArray(payload.publicac
 async function signupShared(){const email=document.getElementById('sbEmail').value.trim(),password=document.getElementById('sbPassword').value;
  if(!email||password.length<6){setSyncState('Ingresá un correo válido y contraseña de al menos 6 caracteres');return}
  try{setSyncState('Creando cuenta…');
- const res=await fetch(sharedCfg.url+'/auth/v1/signup',{method:'POST',headers:{apikey:sharedCfg.key,'Content-Type':'application/json'},body:JSON.stringify({email,password})});
+ const res=await fetch(sharedCfg.url+'/auth/v1/signup?redirect_to='+encodeURIComponent('https://ramirocaputo.github.io/AF/'),{method:'POST',headers:{apikey:sharedCfg.key,'Content-Type':'application/json'},body:JSON.stringify({email,password})});
  const result=await res.json();
  if(!res.ok)throw Error(result.msg||result.error_description||result.message||'No se pudo crear la cuenta');
  if(result.access_token){sharedSession=result;sessionStorage.setItem(SHARED_SESSION_KEY,JSON.stringify(result));sharedRevision=null;await syncShared('initial')}
