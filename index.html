@@ -132,13 +132,13 @@ body.arranging .post .card-action{display:none}
 <div class="arrange-help" id="arrangeHelp">⠿ <strong>Modo organizar:</strong> arrastrá una tarjeta para cambiar su posición o moverla a otra semana. También podés usar las flechas y el selector de semana. <strong>Las fechas, notas y estados originales se conservan.</strong> Los cambios de orden quedan guardados en este navegador.</div>
 <div id="weeks"></div>
 <section class="shared-panel"><h3>☁️ Tablero compartido AF</h3>
-<p>Ahora tenemos una base segura para compartir los cambios de publicaciones, fechas, copies y estados. Entrá con tu propia cuenta para sincronizar con Belu ❤️. Si todavía no tenés cuenta, registrate con un correo autorizado.</p>
+<p>Los cambios se guardan automáticamente en la nube para compartirlos con Belu ❤️. Tu sesión se recuerda en este navegador para que no tengas que iniciar sesión cada vez.</p>
 <div class="shared-state" id="syncState" aria-live="polite">Modo local · iniciá sesión para sincronizar</div>
 <button onclick="toggleSharedSettings()">☁️ Ingresar / administrar cuenta</button>
 <div id="sharedSettings" style="display:none">
 <div class="edit-grid"><div class="edit-field"><label for="sbEmail">Tu correo autorizado</label><input id="sbEmail" type="email" autocomplete="email" placeholder="tu@email.com"></div><div class="edit-field"><label for="sbPassword">Contraseña de AF (Supabase)</label><input id="sbPassword" type="password" autocomplete="current-password" placeholder="Mínimo 6 caracteres"></div></div>
 <button class="primary" onclick="connectShared()">Iniciar sesión</button> <button onclick="signupShared()">Crear cuenta</button> <button onclick="disconnectShared()">Cerrar sesión</button>
-<p>Esta contraseña es para iniciar sesión en el tablero compartido, no la de GitHub ni la del panel de Supabase. El acceso a las publicaciones está restringido a correos autorizados.</p>
+<p>Tu sesión quedará guardada en este navegador y el tablero se conectará automáticamente cuando vuelvas a abrirlo. Los cambios se guardan solos al editar. Usá «Cerrar sesión» en un equipo compartido.</p>
 </div></section>
 <div class="footer"><span style="font-weight:800;color:#003D3A">af.</span> Arquitectura Financiera · Planeamiento editorial · 2026<br>Los cambios se guardan localmente y se comparten al iniciar sesión en la nube.</div>
 </main>
@@ -164,15 +164,22 @@ const originalIds=[...BASE_DATA,...extraPosts].map(p=>p.id);
 /* Supabase Auth + RLS: las operaciones remotas requieren una cuenta habilitada */
 const SHARED_SESSION_KEY='af-campana-2026-session-v1',SHARED_BOARD_ID='af-2026';
 const sharedCfg={url:'https://pobpgqcqdvernsfvvkbz.supabase.co',key:'sb_publishable_bWmLXgjDMHXF1MNed2UrZw_crqIh332'};
+const SHARED_DIRTY_KEY='af-campana-2026-dirty-v1';
 let sharedSession=null,sharedRevision=null,sharedDirty=false,sharedBusy=false,sharedTimer=null,sharedPoll=null,sharedLoading=false,sharedConflict=false,sharedEditVersion=0;
-try{sharedSession=JSON.parse(sessionStorage.getItem(SHARED_SESSION_KEY)||'null')}catch(e){}
-function markDirty(){if(sharedLoading)return;if(sharedSession){sharedEditVersion++;sharedDirty=true;setSyncState('Cambios pendientes de sincronizar…');if(sharedTimer)clearTimeout(sharedTimer);sharedTimer=setTimeout(()=>syncShared('push'),1200)}}
+try{
+  sharedSession=JSON.parse(localStorage.getItem(SHARED_SESSION_KEY)||sessionStorage.getItem(SHARED_SESSION_KEY)||'null');
+  sharedDirty=localStorage.getItem(SHARED_DIRTY_KEY)==='1';
+  if(sharedSession){localStorage.setItem(SHARED_SESSION_KEY,JSON.stringify(sharedSession));sessionStorage.removeItem(SHARED_SESSION_KEY)}
+}catch(e){}
+function rememberSession(session){sharedSession=session;localStorage.setItem(SHARED_SESSION_KEY,JSON.stringify(session));try{sessionStorage.removeItem(SHARED_SESSION_KEY)}catch(e){}}
+function setSharedDirty(value){sharedDirty=!!value;try{if(value)localStorage.setItem(SHARED_DIRTY_KEY,'1');else localStorage.removeItem(SHARED_DIRTY_KEY)}catch(e){}}
+function markDirty(){if(sharedLoading)return;if(sharedSession){sharedEditVersion++;setSharedDirty(true);setSyncState('Cambios pendientes de sincronizar…');if(sharedTimer)clearTimeout(sharedTimer);sharedTimer=setTimeout(()=>syncShared('push'),1200)}}
 function setSyncState(msg){const el=document.getElementById('syncState');if(el)el.textContent=msg}
 function toggleSharedSettings(){const el=document.getElementById('sharedSettings');el.style.display=el.style.display==='none'?'block':'none'}
 async function renewSession(){if(!sharedSession?.refresh_token)throw Error('Volvé a iniciar sesión');
  const res=await fetch(sharedCfg.url+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:sharedCfg.key,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:sharedSession.refresh_token})});
  if(!res.ok){disconnectShared();throw Error('La sesión venció. Volvé a iniciar sesión')}
- sharedSession=await res.json();sessionStorage.setItem(SHARED_SESSION_KEY,JSON.stringify(sharedSession))
+ rememberSession(await res.json())
 }
 async function sharedApi(endpoint,options={},retry=true){if(!sharedSession)throw Error('Primero iniciá sesión');
  const call=()=>fetch(sharedCfg.url+endpoint,{...options,headers:{apikey:sharedCfg.key,Authorization:'Bearer '+sharedSession.access_token,...(options.body?{'Content-Type':'application/json'}:{}),...(options.headers||{})}});
@@ -198,7 +205,7 @@ async function signupShared(){const email=document.getElementById('sbEmail').val
  const res=await fetch(sharedCfg.url+'/auth/v1/signup?redirect_to='+encodeURIComponent('https://ramirocaputo.github.io/AF/'),{method:'POST',headers:{apikey:sharedCfg.key,'Content-Type':'application/json'},body:JSON.stringify({email,password})});
  const result=await res.json();
  if(!res.ok)throw Error(result.msg||result.error_description||result.message||'No se pudo crear la cuenta');
- if(result.access_token){sharedSession=result;sessionStorage.setItem(SHARED_SESSION_KEY,JSON.stringify(result));sharedRevision=null;await syncShared('initial')}
+ if(result.access_token){rememberSession(result);sharedRevision=null;await syncShared('initial')}
  else setSyncState('Cuenta creada: revisá tu correo y confirmá el registro. Después elegí «Iniciar sesión».');
  }catch(e){setSyncState('No se pudo crear la cuenta: '+e.message)}
 }
@@ -206,22 +213,27 @@ async function connectShared(){try{const email=document.getElementById('sbEmail'
  setSyncState('Iniciando sesión…');
  const res=await fetch(sharedCfg.url+'/auth/v1/token?grant_type=password',{method:'POST',headers:{apikey:sharedCfg.key,'Content-Type':'application/json'},body:JSON.stringify({email,password})});
  const result=await res.json();if(!res.ok||!result.access_token)throw Error(result.error_description||result.msg||'No se pudo ingresar. Revisá las credenciales o confirmá tu email.');
- sharedSession=result;sessionStorage.setItem(SHARED_SESSION_KEY,JSON.stringify(result));document.getElementById('sbPassword').value='';
- sharedDirty=false;sharedConflict=false;sharedRevision=null;await syncShared('initial');
+ rememberSession(result);document.getElementById('sbPassword').value='';
+ setSharedDirty(false);sharedConflict=false;sharedRevision=null;await syncShared('initial');
  if(sharedPoll)clearInterval(sharedPoll);sharedPoll=setInterval(()=>{if(sharedSession&&!sharedDirty&&!sharedConflict)syncShared('pull')},30000)
  }catch(e){setSyncState('No conectado: '+e.message)}
 }
-function disconnectShared(){if(sharedTimer)clearTimeout(sharedTimer);if(sharedPoll)clearInterval(sharedPoll);sharedSession=null;sharedRevision=null;sharedDirty=false;sharedConflict=false;try{sessionStorage.removeItem(SHARED_SESSION_KEY)}catch(e){}setSyncState('Modo local · sesión desconectada')}
+function disconnectShared(){if(sharedTimer)clearTimeout(sharedTimer);if(sharedPoll)clearInterval(sharedPoll);sharedSession=null;sharedRevision=null;setSharedDirty(false);sharedConflict=false;try{localStorage.removeItem(SHARED_SESSION_KEY);sessionStorage.removeItem(SHARED_SESSION_KEY)}catch(e){}setSyncState('Modo local · sesión desconectada')}
 async function syncShared(mode){if(!sharedSession||sharedBusy||sharedConflict)return;sharedBusy=true;try{
  const rows=await sharedApi('/rest/v1/af_boards?id=eq.'+encodeURIComponent(SHARED_BOARD_ID)+'&select=revision,payload');
  if(!rows.length)throw Error('Tu correo no está autorizado todavía para acceder al tablero');
  const row=rows[0],hasContent=Array.isArray(row.payload?.publicaciones)&&row.payload.publicaciones.length>0;
+ if(mode==='resume'){
+   if(sharedDirty){sharedConflict=true;setSyncState('⚠️ Hay cambios locales que no se sincronizaron. Exportá una copia antes de volver a conectar.');return}
+   if(hasContent){applyBoardPayload(row.payload);sharedRevision=row.revision;setSyncState('☁️ Sesión recuperada · tablero sincronizado');return}
+   sharedRevision=row.revision;setSharedDirty(true);mode='push'
+ }
  if(mode==='initial'){
     if(hasContent){
       if(!confirm('Hay un tablero compartido disponible. ¿Querés cargarlo acá? Si tenés cambios locales que todavía no exportaste, guardá un respaldo antes de continuar.')){sharedConflict=true;setSyncState('⚠️ Sincronización detenida para proteger tus cambios locales. Exportalos y volvé a iniciar sesión.');return}
-      applyBoardPayload(row.payload);sharedRevision=row.revision;sharedDirty=false;setSyncState('☁️ Tablero compartido cargado y conectado');return
+      applyBoardPayload(row.payload);sharedRevision=row.revision;setSharedDirty(false);setSyncState('☁️ Tablero compartido cargado y conectado');return
     }
-    sharedRevision=row.revision;sharedDirty=true;mode='push'
+    sharedRevision=row.revision;setSharedDirty(true);mode='push'
  }
  if(mode==='pull'){
    if(sharedDirty)return;
@@ -236,10 +248,19 @@ async function syncShared(mode){if(!sharedSession||sharedBusy||sharedConflict)re
    const payload=boardPayload();
    const changed=await sharedApi('/rest/v1/af_boards?id=eq.'+encodeURIComponent(SHARED_BOARD_ID)+'&revision=eq.'+row.revision+'&select=revision',{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({payload,revision,updated_at:new Date().toISOString()})});
    if(!Array.isArray(changed)||changed.length!==1){sharedConflict=true;setSyncState('⚠️ Conflicto al guardar. Exportá tu trabajo antes de reconectar.');return}
-   sharedRevision=revision;sharedDirty=sharedEditVersion!==savingVersion;setSyncState(sharedDirty?'☁️ Guardado parcial · hay cambios nuevos pendientes':'☁️ Cambios guardados y compartidos');if(sharedDirty){if(sharedTimer)clearTimeout(sharedTimer);sharedTimer=setTimeout(()=>syncShared('push'),900)}
+   sharedRevision=revision;setSharedDirty(sharedEditVersion!==savingVersion);setSyncState(sharedDirty?'☁️ Guardado parcial · hay cambios nuevos pendientes':'☁️ Cambios guardados y compartidos');if(sharedDirty){if(sharedTimer)clearTimeout(sharedTimer);sharedTimer=setTimeout(()=>syncShared('push'),900)}
  }
  }catch(e){setSyncState('⚠️ Error de sincronización: '+e.message)}finally{sharedBusy=false}}
-function restoreSession(){if(!sharedSession)return;setSyncState('☁️ Recuperando sesión…');syncShared('initial').then(()=>{if(!sharedPoll)sharedPoll=setInterval(()=>{if(sharedSession&&!sharedDirty&&!sharedConflict)syncShared('pull')},30000)})}
+async function restoreSession(){
+ if(!sharedSession)return;
+ setSyncState('☁️ Reconectando automáticamente…');
+ try{
+   const expiresAt=Number(sharedSession.expires_at||0);
+   if(expiresAt&&expiresAt<Date.now()/1000+90)await renewSession();
+   await syncShared('resume');
+   if(sharedSession&&!sharedConflict&&!sharedPoll)sharedPoll=setInterval(()=>{if(sharedSession&&!sharedDirty&&!sharedConflict)syncShared('pull')},30000);
+ }catch(e){setSyncState('⚠️ No se pudo recuperar la sesión: '+e.message)}
+}
 function persistExtras(){try{localStorage.setItem(EXTRA_KEY,JSON.stringify(data.filter(p=>p.id>1000)))}catch(e){}}
 function openNewPost(){document.getElementById('newOverlay').classList.add('active');document.getElementById('newPostTitle').focus()}
 function closeNewPost(){document.getElementById('newOverlay').classList.remove('active')}
