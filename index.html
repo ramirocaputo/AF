@@ -131,8 +131,16 @@ body.arranging .post .card-action{display:none}
 <div class="muted-note"><strong>Cómo usarlo:</strong> tocá cualquier publicación para abrir su ficha. Ahí encontrás el storytelling, el recorte, el copy y la tarea pendiente. Podés cambiar el estado y agregar notas; los cambios se guardan en este navegador. Ahora podés editar formato y fecha, y enviar contenidos a Descartes sin eliminarlos.</div>
 <div class="arrange-help" id="arrangeHelp">⠿ <strong>Modo organizar:</strong> arrastrá una tarjeta para cambiar su posición o moverla a otra semana. También podés usar las flechas y el selector de semana. <strong>Las fechas, notas y estados originales se conservan.</strong> Los cambios de orden quedan guardados en este navegador.</div>
 <div id="weeks"></div>
-<section class="shared-panel"><h3>☁️ Guardado compartido</h3><p id="sharedHelp">El tablero se guarda en este navegador. Para que los cambios se sincronicen entre dos dispositivos, se necesita conectar una base de datos segura. La opción de conexión está preparada; hasta configurarla, <strong>no hay sincronización automática</strong>.</p><div class="shared-state" id="syncState" aria-live="polite">Modo local · sin conectar</div><button onclick="toggleSharedSettings()">⚙ Configurar sincronización</button><div id="sharedSettings" style="display:none"><div class="edit-grid"><div class="edit-field"><label for="sbUrl">URL del proyecto Supabase</label><input id="sbUrl" placeholder="https://proyecto.supabase.co"></div><div class="edit-field"><label for="sbKey">Clave pública (anon / publishable)</label><input id="sbKey" placeholder="sb_publishable_…"></div><div class="edit-field"><label for="sbEmail">Correo autorizado</label><input id="sbEmail" type="email" placeholder="tu@email.com"></div><div class="edit-field"><label for="sbPassword">Contraseña</label><input id="sbPassword" type="password" autocomplete="current-password"></div></div><button onclick="connectShared()">Conectar cuenta</button> <button onclick="disconnectShared()">Desconectar</button><p>Requiere proyecto Supabase, tabla y permisos RLS previamente configurados. Nunca pegues una clave <strong>service_role</strong>. <a href="https://github.com/ramirocaputo/AF/blob/main/SINCRONIZACION.md" target="_blank" rel="noopener">Guía de configuración segura ↗</a></p></div></section>
-<div class="footer"><span style="font-weight:800;color:#003D3A">af.</span> Arquitectura Financiera · Planeamiento editorial · 2026<br>Los estados se guardan únicamente en el navegador donde se abre el archivo.</div>
+<section class="shared-panel"><h3>☁️ Tablero compartido AF</h3>
+<p>Ahora tenemos una base segura para compartir los cambios de publicaciones, fechas, copies y estados. Entrá con tu propia cuenta para sincronizar con Belu ❤️. Si todavía no tenés cuenta, registrate con un correo autorizado.</p>
+<div class="shared-state" id="syncState" aria-live="polite">Modo local · iniciá sesión para sincronizar</div>
+<button onclick="toggleSharedSettings()">☁️ Ingresar / administrar cuenta</button>
+<div id="sharedSettings" style="display:none">
+<div class="edit-grid"><div class="edit-field"><label for="sbEmail">Tu correo autorizado</label><input id="sbEmail" type="email" autocomplete="email" placeholder="tu@email.com"></div><div class="edit-field"><label for="sbPassword">Contraseña de AF (Supabase)</label><input id="sbPassword" type="password" autocomplete="current-password" placeholder="Mínimo 6 caracteres"></div></div>
+<button class="primary" onclick="connectShared()">Iniciar sesión</button> <button onclick="signupShared()">Crear cuenta</button> <button onclick="disconnectShared()">Cerrar sesión</button>
+<p>Esta contraseña es para iniciar sesión en el tablero compartido, no la de GitHub ni la del panel de Supabase. El acceso a las publicaciones está restringido a correos autorizados.</p>
+</div></section>
+<div class="footer"><span style="font-weight:800;color:#003D3A">af.</span> Arquitectura Financiera · Planeamiento editorial · 2026<br>Los cambios se guardan localmente y se comparten al iniciar sesión en la nube.</div>
 </main>
 <div id="newOverlay" class="overlay new-overlay" role="dialog" aria-modal="true" aria-labelledby="newTitle"><div class="modal"><div class="modal-top"><button class="close" onclick="closeNewPost()" aria-label="Cerrar">×</button><div class="over">Arquitectura Financiera</div><h2 id="newTitle">Nueva publicación</h2><p>Sumá una idea al calendario editorial.</p></div><form id="newForm" class="modal-content" onsubmit="createPost(event)"><div class="edit-field"><label for="newPostTitle">Título de la publicación *</label><input id="newPostTitle" required maxlength="140" placeholder="¿De qué vamos a hablar?"></div><div class="edit-grid"><div class="edit-field"><label for="newPostKind">Formato</label><select id="newPostKind"><option>Reel</option><option>Carrusel</option><option>Streaming</option><option>Testimonio</option></select></div><div class="edit-field"><label for="newPostDate">Fecha prevista *</label><input id="newPostDate" type="date" required value="2026-12-01"></div></div><div class="edit-field"><label for="newPostDetail">Descripción</label><textarea id="newPostDetail" placeholder="Tema, objetivo y descripción breve…"></textarea></div><div class="edit-field"><label for="newPostCopy">Copy de Instagram</label><textarea id="newPostCopy" placeholder="Podés escribir el copy ahora o completarlo después."></textarea></div><div class="edit-grid"><div class="edit-field"><label for="newPostDoc">Enlace al storytelling (opcional)</label><input id="newPostDoc" type="url" placeholder="https://docs.google.com/…"></div><div class="edit-field"><label for="newPostClip">Enlace al video (opcional)</label><input id="newPostClip" type="url" placeholder="https://drive.google.com/…"></div></div><div class="modal-actions"><button type="button" onclick="closeNewPost()">Cancelar</button><button type="submit" class="primary">＋ Crear publicación</button></div></form></div></div>
 <div id="overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="modal"><div class="modal-top">
@@ -152,14 +160,27 @@ let extraPosts=[];try{const e=JSON.parse(localStorage.getItem(EXTRA_KEY)||'[]');
 const originalIds=[...BASE_DATA,...extraPosts].map(p=>p.id);
 
 /* Supabase compartido: autenticación obligatoria, políticas RLS, sin claves privadas. */
-const SHARED_CFG_KEY='af-campana-2026-supabase-v1',SHARED_SESSION_KEY='af-campana-2026-session-v1',SHARED_BOARD_ID='af-2026';
-let sharedCfg=null,sharedSession=null,sharedRevision=null,sharedDirty=false,sharedBusy=false,sharedTimer=null,sharedPoll=null,sharedLoading=false;
-try{sharedCfg=JSON.parse(localStorage.getItem(SHARED_CFG_KEY)||'null');sharedSession=JSON.parse(sessionStorage.getItem(SHARED_SESSION_KEY)||'null')}catch(e){}
-function markDirty(){if(sharedLoading)return;if(sharedSession){sharedDirty=true;setSyncState('Cambios locales pendientes de sincronizar…');if(sharedTimer)clearTimeout(sharedTimer);sharedTimer=setTimeout(()=>syncShared('push'),1200)}}
+
+/* Supabase Auth + RLS: las operaciones remotas requieren una cuenta habilitada */
+const SHARED_SESSION_KEY='af-campana-2026-session-v1',SHARED_BOARD_ID='af-2026';
+const sharedCfg={url:'https://pobpgqcqdvernsfvvkbz.supabase.co',key:'sb_publishable_bWmLXgjDMHXF1MNed2UrZw_crqIh332'};
+let sharedSession=null,sharedRevision=null,sharedDirty=false,sharedBusy=false,sharedTimer=null,sharedPoll=null,sharedLoading=false,sharedConflict=false;
+try{sharedSession=JSON.parse(sessionStorage.getItem(SHARED_SESSION_KEY)||'null')}catch(e){}
+function markDirty(){if(sharedLoading)return;if(sharedSession){sharedDirty=true;setSyncState('Cambios pendientes de sincronizar…');if(sharedTimer)clearTimeout(sharedTimer);sharedTimer=setTimeout(()=>syncShared('push'),1200)}}
 function setSyncState(msg){const el=document.getElementById('syncState');if(el)el.textContent=msg}
-function toggleSharedSettings(){const el=document.getElementById('sharedSettings');el.style.display=el.style.display==='none'?'block':'none';if(sharedCfg){document.getElementById('sbUrl').value=sharedCfg.url;document.getElementById('sbKey').value=sharedCfg.key;document.getElementById('sbEmail').value=sharedCfg.email||''}}
-function validateSharedConfig(cfg){const u=new URL(cfg.url);if(u.protocol!=='https:'||!u.hostname.endsWith('.supabase.co')||!/^[A-Za-z0-9_.-]+$/.test(cfg.key))throw Error('Usá una URL válida de Supabase y una clave pública. Nunca uses service_role.')}
-async function sharedApi(endpoint,options={}){if(!sharedCfg||!sharedSession)throw Error('No conectado');let res=await fetch(sharedCfg.url+endpoint,{...options,headers:{'apikey':sharedCfg.key,'Authorization':'Bearer '+sharedSession.access_token,...(options.body?{'Content-Type':'application/json'}:{}),...(options.headers||{})}});if(res.status===401&&sharedSession.refresh_token){const refreshed=await fetch(sharedCfg.url+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{'apikey':sharedCfg.key,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:sharedSession.refresh_token})});if(refreshed.ok){sharedSession=await refreshed.json();sessionStorage.setItem(SHARED_SESSION_KEY,JSON.stringify(sharedSession));return sharedApi(endpoint,options)}}if(!res.ok)throw Error('Supabase HTTP '+res.status+': '+(await res.text()).slice(0,180));return res.status===204?[]:res.json()}
+function toggleSharedSettings(){const el=document.getElementById('sharedSettings');el.style.display=el.style.display==='none'?'block':'none'}
+async function renewSession(){if(!sharedSession?.refresh_token)throw Error('Volvé a iniciar sesión');
+ const res=await fetch(sharedCfg.url+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:sharedCfg.key,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:sharedSession.refresh_token})});
+ if(!res.ok){disconnectShared();throw Error('La sesión venció. Volvé a iniciar sesión')}
+ sharedSession=await res.json();sessionStorage.setItem(SHARED_SESSION_KEY,JSON.stringify(sharedSession))
+}
+async function sharedApi(endpoint,options={},retry=true){if(!sharedSession)throw Error('Primero iniciá sesión');
+ const call=()=>fetch(sharedCfg.url+endpoint,{...options,headers:{apikey:sharedCfg.key,Authorization:'Bearer '+sharedSession.access_token,...(options.body?{'Content-Type':'application/json'}:{}),...(options.headers||{})}});
+ let res=await call();
+ if(res.status===401&&retry){await renewSession();res=await call()}
+ if(!res.ok)throw Error('HTTP '+res.status+': '+(await res.text()).slice(0,180));
+ return res.status===204?[]:res.json()
+}
 function boardPayload(){return {publicaciones:data.map(p=>({...p})),order:boardOrder.slice(),weeks:{...weekOverrides}}}
 function applyBoardPayload(payload){if(!payload||!Array.isArray(payload.publicaciones))return;sharedLoading=true;try{
  const remote=new Map(payload.publicaciones.filter(p=>Number.isInteger(p.id)&&typeof p.title==='string').map(p=>[p.id,p]));
@@ -171,33 +192,53 @@ function applyBoardPayload(payload){if(!payload||!Array.isArray(payload.publicac
  for(const p of data)save(p);
  persistExtras();saveBoard();render();
 }finally{sharedLoading=false}}
-async function connectShared(){try{const cfg={url:document.getElementById('sbUrl').value.trim().replace(/\/$/,''),key:document.getElementById('sbKey').value.trim(),email:document.getElementById('sbEmail').value.trim()};validateSharedConfig(cfg);
- const password=document.getElementById('sbPassword').value;if(!password)throw Error('Ingresá la contraseña de tu cuenta Supabase');
- setSyncState('Conectando de forma segura…');
- const response=await fetch(cfg.url+'/auth/v1/token?grant_type=password',{method:'POST',headers:{apikey:cfg.key,'Content-Type':'application/json'},body:JSON.stringify({email:cfg.email,password})});
- const session=await response.json();if(!response.ok||!session.access_token)throw Error('No se pudo iniciar sesión. Revisá tu correo y contraseña.');
- sharedCfg=cfg;sharedSession=session;localStorage.setItem(SHARED_CFG_KEY,JSON.stringify(cfg));sessionStorage.setItem(SHARED_SESSION_KEY,JSON.stringify(session));document.getElementById('sbPassword').value='';
- sharedDirty=false;sharedRevision=null;await syncShared('initial');
- if(sharedPoll)clearInterval(sharedPoll);sharedPoll=setInterval(()=>{if(sharedSession&&!sharedDirty)syncShared('pull')},60000);
- }catch(e){setSyncState('No conectado: '+e.message)}}
-function disconnectShared(){if(sharedTimer)clearTimeout(sharedTimer);if(sharedPoll)clearInterval(sharedPoll);sharedSession=null;sharedRevision=null;sharedDirty=false;try{sessionStorage.removeItem(SHARED_SESSION_KEY)}catch(e){}setSyncState('Modo local · sesión desconectada')}
-async function syncShared(mode){if(!sharedSession||sharedBusy)return;sharedBusy=true;try{
+async function signupShared(){const email=document.getElementById('sbEmail').value.trim(),password=document.getElementById('sbPassword').value;
+ if(!email||password.length<6){setSyncState('Ingresá un correo válido y contraseña de al menos 6 caracteres');return}
+ try{setSyncState('Creando cuenta…');
+ const res=await fetch(sharedCfg.url+'/auth/v1/signup',{method:'POST',headers:{apikey:sharedCfg.key,'Content-Type':'application/json'},body:JSON.stringify({email,password})});
+ const result=await res.json();
+ if(!res.ok)throw Error(result.msg||result.error_description||result.message||'No se pudo crear la cuenta');
+ if(result.access_token){sharedSession=result;sessionStorage.setItem(SHARED_SESSION_KEY,JSON.stringify(result));sharedRevision=null;await syncShared('initial')}
+ else setSyncState('Cuenta creada: revisá tu correo y confirmá el registro. Después elegí «Iniciar sesión».');
+ }catch(e){setSyncState('No se pudo crear la cuenta: '+e.message)}
+}
+async function connectShared(){try{const email=document.getElementById('sbEmail').value.trim(),password=document.getElementById('sbPassword').value;if(!email||!password)throw Error('Ingresá correo y contraseña');
+ setSyncState('Iniciando sesión…');
+ const res=await fetch(sharedCfg.url+'/auth/v1/token?grant_type=password',{method:'POST',headers:{apikey:sharedCfg.key,'Content-Type':'application/json'},body:JSON.stringify({email,password})});
+ const result=await res.json();if(!res.ok||!result.access_token)throw Error('No se pudo ingresar. Revisá las credenciales o confirmá tu email.');
+ sharedSession=result;sessionStorage.setItem(SHARED_SESSION_KEY,JSON.stringify(result));document.getElementById('sbPassword').value='';
+ sharedDirty=false;sharedConflict=false;sharedRevision=null;await syncShared('initial');
+ if(sharedPoll)clearInterval(sharedPoll);sharedPoll=setInterval(()=>{if(sharedSession&&!sharedDirty&&!sharedConflict)syncShared('pull')},30000)
+ }catch(e){setSyncState('No conectado: '+e.message)}
+}
+function disconnectShared(){if(sharedTimer)clearTimeout(sharedTimer);if(sharedPoll)clearInterval(sharedPoll);sharedSession=null;sharedRevision=null;sharedDirty=false;sharedConflict=false;try{sessionStorage.removeItem(SHARED_SESSION_KEY)}catch(e){}setSyncState('Modo local · sesión desconectada')}
+async function syncShared(mode){if(!sharedSession||sharedBusy||sharedConflict)return;sharedBusy=true;try{
  const rows=await sharedApi('/rest/v1/af_boards?id=eq.'+encodeURIComponent(SHARED_BOARD_ID)+'&select=revision,payload');
- if(!rows.length)throw Error('Falta crear la fila af-2026 en Supabase. Revisá la guía.');
- const row=rows[0],hasContent=Array.isArray(row.payload?.publicaciones)&&row.payload.publicaciones.length;
- if(mode==='initial'){if(hasContent){if(!confirm('Ya existe un tablero compartido. ¿Querés cargarlo en este navegador? Esto reemplazará las modificaciones locales actuales.')){setSyncState('Conectado · cambios locales conservados, sin sincronizar');sharedRevision=row.revision;return}applyBoardPayload(row.payload);sharedRevision=row.revision;setSyncState('☁️ Tablero compartido cargado · sincronización activa');return}
-   sharedRevision=row.revision;sharedDirty=true;mode='push';
+ if(!rows.length)throw Error('Tu correo no está autorizado todavía para acceder al tablero');
+ const row=rows[0],hasContent=Array.isArray(row.payload?.publicaciones)&&row.payload.publicaciones.length>0;
+ if(mode==='initial'){
+    if(hasContent){
+      if(!confirm('Hay un tablero compartido disponible. ¿Querés cargarlo acá? Si tenés cambios locales que todavía no exportaste, guardá un respaldo antes de continuar.')){sharedConflict=true;setSyncState('⚠️ Sincronización detenida para proteger tus cambios locales. Exportalos y volvé a iniciar sesión.');return}
+      applyBoardPayload(row.payload);sharedRevision=row.revision;sharedDirty=false;setSyncState('☁️ Tablero compartido cargado y conectado');return
+    }
+    sharedRevision=row.revision;sharedDirty=true;mode='push'
  }
- if(mode==='pull'){if(sharedDirty)return;if(sharedRevision!==null&&row.revision!==sharedRevision){applyBoardPayload(row.payload);sharedRevision=row.revision}setSyncState('☁️ Sincronizado · cambios compartidos');return}
- if(mode==='push'){if(sharedRevision===null){sharedRevision=row.revision}
-   if(row.revision!==sharedRevision){setSyncState('⚠️ Hay cambios de otro dispositivo. Copiá tu trabajo antes de recargar.');return}
-   const body=JSON.stringify({payload:boardPayload(),revision:row.revision+1});
-   const changed=await sharedApi('/rest/v1/af_boards?id=eq.'+encodeURIComponent(SHARED_BOARD_ID)+'&revision=eq.'+row.revision,{method:'PATCH',headers:{Prefer:'return=representation'},body});
-   if(!Array.isArray(changed)||!changed.length){setSyncState('⚠️ Conflicto de versiones. Exportá una copia antes de recargar.');return}
-   sharedRevision=row.revision+1;sharedDirty=false;setSyncState('☁️ Guardado compartido actualizado');
+ if(mode==='pull'){
+   if(sharedDirty)return;
+   if(sharedRevision!==null&&row.revision!==sharedRevision){applyBoardPayload(row.payload);sharedRevision=row.revision}
+   setSyncState('☁️ Sincronizado con AF');return
+ }
+ if(mode==='push'){
+   if(sharedRevision===null)sharedRevision=row.revision;
+   if(row.revision!==sharedRevision){sharedConflict=true;setSyncState('⚠️ El tablero cambió desde otro navegador. Exportá tu trabajo y volvé a conectarte para resolverlo.');return}
+   const revision=row.revision+1;
+   const payload=boardPayload();
+   const changed=await sharedApi('/rest/v1/af_boards?id=eq.'+encodeURIComponent(SHARED_BOARD_ID)+'&revision=eq.'+row.revision+'&select=revision',{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({payload,revision,updated_at:new Date().toISOString()})});
+   if(!Array.isArray(changed)||changed.length!==1){sharedConflict=true;setSyncState('⚠️ Conflicto al guardar. Exportá tu trabajo antes de reconectar.');return}
+   sharedRevision=revision;sharedDirty=false;setSyncState('☁️ Cambios guardados y compartidos')
  }
  }catch(e){setSyncState('⚠️ Error de sincronización: '+e.message)}finally{sharedBusy=false}}
-function restoreSession(){if(!sharedCfg||!sharedSession)return;try{validateSharedConfig(sharedCfg);setSyncState('☁️ Recuperando sesión…');syncShared('initial').then(()=>{if(!sharedPoll)sharedPoll=setInterval(()=>{if(sharedSession&&!sharedDirty)syncShared('pull')},60000)})}catch(e){disconnectShared()}}
+function restoreSession(){if(!sharedSession)return;setSyncState('☁️ Recuperando sesión…');syncShared('initial').then(()=>{if(!sharedPoll)sharedPoll=setInterval(()=>{if(sharedSession&&!sharedDirty&&!sharedConflict)syncShared('pull')},30000)})}
 function persistExtras(){try{localStorage.setItem(EXTRA_KEY,JSON.stringify(data.filter(p=>p.id>1000)))}catch(e){}}
 function openNewPost(){document.getElementById('newOverlay').classList.add('active');document.getElementById('newPostTitle').focus()}
 function closeNewPost(){document.getElementById('newOverlay').classList.remove('active')}
