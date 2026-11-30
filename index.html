@@ -109,6 +109,20 @@ body.arranging .post .card-action{display:none}
 .shared-panel h3{font-size:14px;margin:0 0 8px}.shared-panel p{font-size:12px;line-height:1.6;color:#687875}
 .shared-panel .edit-field{margin-top:9px}.shared-panel input{width:100%;font-size:12px}.shared-panel button{margin-top:10px}
 .shared-state{font-size:11px;color:#687875;margin:9px 0}
+.history-panel{margin-top:35px;background:#FFFEFB;border:1px solid var(--line);border-radius:17px;padding:21px}
+.history-head{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.history-head h2{font:normal 26px "The Seasons",Georgia,serif;margin:0;color:#003D3A}
+.history-head p{font-size:12px;color:var(--muted);margin:7px 0 0;line-height:1.6}
+.history-tools{display:flex;gap:8px;flex-wrap:wrap}
+.history-list{margin-top:14px;display:flex;flex-direction:column}
+.history-event{display:grid;grid-template-columns:32px minmax(0,1fr);gap:12px;padding:13px 2px;border-top:1px solid #ebe5dc}
+.history-event:first-child{border-top:0}
+.history-icon{width:30px;height:30px;border-radius:10px;background:#E6DAEE;color:#5C001B;display:grid;place-items:center;font-weight:800;font-size:14px}
+.history-event strong{font-size:12px;color:#003D3A;overflow-wrap:anywhere}
+.history-event .history-meta{font-size:11px;color:#687875;margin-top:4px}
+.history-event .history-detail{font-size:12px;line-height:1.65;margin-top:4px;color:#4b5e59}
+.history-empty{font-size:12px;color:#687875;margin-top:14px;padding:12px;background:#f7f3ed;border-radius:10px}
+@media print{.history-panel{display:none!important}}
 @media print{.shared-panel,.week-progress{display:none!important}}
 .edit-grid{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin:12px 0}.edit-field{display:flex;flex-direction:column;gap:6px}.edit-field label{font-size:12px;font-weight:750}.edit-field select,.edit-field input{width:100%;min-width:0}.edit-tip{font-size:11px;color:#687875;line-height:1.5}.discard-section{margin-top:47px;padding-top:18px;border-top:2px solid #D6C8AF}.discard-section .week-title{color:#5C001B}.discard-section .post{background:#fffaf8;border-top-color:#5C001B!important}.discard-note{font-size:12px;color:#687875;line-height:1.6;margin-bottom:15px}.discard-control{margin-top:14px;padding:12px 13px;border-radius:12px;background:#fff6f6;border:1px solid #e7d5d6}.discard-control button{margin-top:7px;color:#5C001B}@media(max-width:700px){.edit-grid{grid-template-columns:1fr}}
 @media print{.arrange-actions,.arrange-help,.arrange-card-controls,.drag-hint{display:none!important}}
@@ -140,6 +154,11 @@ body.arranging .post .card-action{display:none}
 <div class="muted-note"><strong>Cómo usarlo:</strong> tocá cualquier publicación para abrir su ficha. Ahí encontrás el storytelling, el recorte, el copy y la tarea pendiente. Podés cambiar el estado y agregar notas; los cambios se guardan en este navegador. Ahora podés editar formato y fecha, y enviar contenidos a Descartes sin eliminarlos.</div>
 <div class="arrange-help" id="arrangeHelp">⠿ <strong>Modo organizar:</strong> arrastrá una tarjeta para cambiar su posición o moverla a otra semana. También podés usar las flechas y el selector de semana. <strong>Las fechas, notas y estados originales se conservan.</strong> Los cambios de orden quedan guardados en este navegador.</div>
 <div id="weeks"></div>
+<section class="history-panel" id="historyPanel" aria-labelledby="historyTitle">
+ <div class="history-head"><div><h2 id="historyTitle">↺ Historial de cambios</h2><p>Qué cambió, quién lo hizo y cuándo. Compartido entre las cuentas de AF.</p></div>
+ <div class="history-tools"><button onclick="toggleHistory()" id="historyToggle" aria-expanded="false">Ver historial</button><button id="historyRefresh" onclick="loadHistory()" style="display:none">↻ Actualizar</button></div></div>
+ <div id="historyContent" style="display:none"><div id="historyList" class="history-list"><div class="history-empty">Iniciá sesión para consultar los cambios compartidos.</div></div></div>
+</section>
 
 <div class="footer"><span style="font-weight:800;color:#003D3A">af.</span> Arquitectura Financiera · Planeamiento editorial · 2026<br>Los cambios se guardan localmente y se comparten al iniciar sesión en la nube.</div>
 </main>
@@ -198,6 +217,33 @@ async function sharedApi(endpoint,options={},retry=true){if(!sharedSession)throw
  if(!res.ok)throw Error('HTTP '+res.status+': '+(await res.text()).slice(0,180));
  return res.status===204?[]:res.json()
 }
+let historyOpen=false,historyLoading=false;
+function historyIcon(action){return ({create:'＋',remove:'×',date:'▦',format:'▤',status:'✓',copy:'✎',discard:'⊘',order:'↕',week:'↔',edit:'✎'})[action]||'•'}
+function toggleHistory(){
+ historyOpen=!historyOpen;
+ document.getElementById('historyContent').style.display=historyOpen?'block':'none';
+ document.getElementById('historyToggle').textContent=historyOpen?'Ocultar historial':'Ver historial';
+ document.getElementById('historyToggle').setAttribute('aria-expanded',String(historyOpen));
+ document.getElementById('historyRefresh').style.display=historyOpen?'inline-flex':'none';
+ if(historyOpen)loadHistory();
+}
+async function loadHistory(){
+ if(!historyOpen)return;
+ const area=document.getElementById('historyList');
+ if(!sharedSession){area.innerHTML='<div class="history-empty">Iniciá sesión para consultar el historial compartido.</div>';return}
+ if(historyLoading)return;historyLoading=true;
+ area.innerHTML='<div class="history-empty">Cargando últimos cambios…</div>';
+ try{
+  const events=await sharedApi('/rest/v1/af_board_history?board_id=eq.af-2026&select=id,actor_email,action,post_title,detail,created_at&order=created_at.desc,id.desc&limit=75');
+  if(!Array.isArray(events)||!events.length){area.innerHTML='<div class="history-empty">Todavía no hay modificaciones registradas desde que activamos el historial. Las anteriores no pueden atribuirse de forma retroactiva.</div>';return}
+  area.innerHTML=events.map(ev=>{
+    const date=new Date(ev.created_at).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
+    const actor=ev.actor_email==='ramiroagustincaputo@gmail.com'?'Rami':ev.actor_email==='mariabelen.maddalena@gmail.com'?'Belu ❤️':ev.actor_email;
+    return `<div class="history-event"><div class="history-icon" aria-hidden="true">${historyIcon(ev.action)}</div><div><strong>${esc(ev.post_title||'Tablero editorial')}</strong><div class="history-detail">${esc(ev.detail)}</div><div class="history-meta">${esc(actor||'Cuenta AF')} · ${esc(date)}</div></div></div>`;
+  }).join('');
+ }catch(e){area.innerHTML='<div class="history-empty">No se pudo consultar el historial: '+esc(e.message)+'</div>'}
+ finally{historyLoading=false}
+}
 function boardPayload(){return {publicaciones:data.map(p=>({...p})),order:boardOrder.slice(),weeks:{...weekOverrides}}}
 function applyBoardPayload(payload){if(!payload||!Array.isArray(payload.publicaciones))return;sharedLoading=true;try{
  const remote=new Map(payload.publicaciones.filter(p=>Number.isInteger(p.id)&&typeof p.title==='string').map(p=>[p.id,p]));
@@ -235,13 +281,13 @@ async function syncShared(mode){if(!sharedSession||sharedBusy||sharedConflict)re
  const row=rows[0],hasContent=Array.isArray(row.payload?.publicaciones)&&row.payload.publicaciones.length>0;
  if(mode==='resume'){
    if(sharedDirty){sharedConflict=true;setSyncState('⚠️ Hay cambios locales que no se sincronizaron. Exportá una copia antes de volver a conectar.');return}
-   if(hasContent){applyBoardPayload(row.payload);sharedRevision=row.revision;setSyncState('☁️ Sesión recuperada · tablero sincronizado');return}
+   if(hasContent){applyBoardPayload(row.payload);sharedRevision=row.revision;setSyncState('☁️ Sesión recuperada · tablero sincronizado');if(historyOpen)loadHistory();return}
    sharedRevision=row.revision;setSharedDirty(true);mode='push'
  }
  if(mode==='initial'){
     if(hasContent){
       if(!confirm('Hay un tablero compartido disponible. ¿Querés cargarlo acá? Si tenés cambios locales que todavía no exportaste, guardá un respaldo antes de continuar.')){sharedConflict=true;setSyncState('⚠️ Sincronización detenida para proteger tus cambios locales. Exportalos y volvé a iniciar sesión.');return}
-      applyBoardPayload(row.payload);sharedRevision=row.revision;setSharedDirty(false);setSyncState('☁️ Tablero compartido cargado y conectado');return
+      applyBoardPayload(row.payload);sharedRevision=row.revision;setSharedDirty(false);setSyncState('☁️ Tablero compartido cargado y conectado');if(historyOpen)loadHistory();return
     }
     sharedRevision=row.revision;setSharedDirty(true);mode='push'
  }
@@ -258,7 +304,7 @@ async function syncShared(mode){if(!sharedSession||sharedBusy||sharedConflict)re
    const payload=boardPayload();
    const changed=await sharedApi('/rest/v1/af_boards?id=eq.'+encodeURIComponent(SHARED_BOARD_ID)+'&revision=eq.'+row.revision+'&select=revision',{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({payload,revision,updated_at:new Date().toISOString()})});
    if(!Array.isArray(changed)||changed.length!==1){sharedConflict=true;setSyncState('⚠️ Conflicto al guardar. Exportá tu trabajo antes de reconectar.');return}
-   sharedRevision=revision;setSharedDirty(sharedEditVersion!==savingVersion);setSyncState(sharedDirty?'☁️ Guardado parcial · hay cambios nuevos pendientes':'☁️ Cambios guardados y compartidos');if(sharedDirty){if(sharedTimer)clearTimeout(sharedTimer);sharedTimer=setTimeout(()=>syncShared('push'),900)}
+   sharedRevision=revision;setSharedDirty(sharedEditVersion!==savingVersion);setSyncState(sharedDirty?'☁️ Guardado parcial · hay cambios nuevos pendientes':'☁️ Cambios guardados y compartidos');if(historyOpen)loadHistory();if(sharedDirty){if(sharedTimer)clearTimeout(sharedTimer);sharedTimer=setTimeout(()=>syncShared('push'),900)}
  }
  }catch(e){setSyncState('⚠️ Error de sincronización: '+e.message)}finally{sharedBusy=false}}
 async function restoreSession(){
